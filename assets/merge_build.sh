@@ -23,8 +23,6 @@ BUILD_INFO_FILE="${DOWNLOAD_DIR}/build-info.txt"
 # 可通过 GitHub Variables 覆盖，默认保持原仓库行为
 JMBQ_REPO_OWNER="${JMBQ_REPO_OWNER:-JMBQ01}"
 JMBQ_REPO_NAME="${JMBQ_REPO_NAME:-azurlan}"
-EXPECTED_PACKAGE_NAME="${EXPECTED_PACKAGE_NAME:-}"
-REQUIRE_EXPECTED_PACKAGE_NAME="${REQUIRE_EXPECTED_PACKAGE_NAME:-0}"
 
 # 默认保留其他旧工作流的测试签名行为；B 服工作流会显式传入 keystore 模式
 APK_SIGNING_MODE="${APK_SIGNING_MODE:-testkey}"
@@ -397,15 +395,14 @@ VERIFY_APK() {
         || { echo "APK 缺少 classes*.dex，可能是不受支持的分包或错误文件"; exit 1; }
     READ_APK_METADATA || exit 1
 
-    if [ -n "${EXPECTED_PACKAGE_NAME}" ]; then
-        if [ "${GAME_PACKAGE}" != "${EXPECTED_PACKAGE_NAME}" ]; then
-            echo "APK 包名不匹配: 实际=${GAME_PACKAGE}, 期望=${EXPECTED_PACKAGE_NAME}"
-            echo "请确认下载的是官方 B 服 APK，或修正 Variables.BILIBILI_PACKAGE_NAME"
+    local HINT_PACKAGE_NAME="${BILIBILI_PACKAGE_NAME_HINT:-}"
+    if [ -n "${HINT_PACKAGE_NAME}" ]; then
+        local HINT_NORMALIZED="${HINT_PACKAGE_NAME//!/.}"
+        if [ "${GAME_PACKAGE}" != "${HINT_NORMALIZED}" ]; then
+            echo "APK 包名与已记录值不一致: 实际=${GAME_PACKAGE}, 记录=${HINT_NORMALIZED}"
+            echo "这是安全校验，不会继续打包。请确认下载的是官方 B 服 APK；若官方已换包名，需人工确认后更新 Repository Variable。"
             exit 1
         fi
-    elif [ "${REQUIRE_EXPECTED_PACKAGE_NAME}" = "1" ]; then
-        echo "当前工作流要求配置 EXPECTED_PACKAGE_NAME（Variables.BILIBILI_PACKAGE_NAME）"
-        exit 1
     fi
     case "${GAME_PACKAGE}" in
         *[!A-Za-z0-9._]*) echo "APK 包名包含无效字符，无法安全转换为文件名: ${GAME_PACKAGE}"; exit 1 ;;
@@ -416,6 +413,8 @@ VERIFY_APK() {
     echo "版本: ${GAME_VERSION} (versionCode ${GAME_VERSION_CODE})"
     echo "APK SHA-256: $(sha256sum "${APK_FILE}" | awk '{print $1}')"
     WRITE_GITHUB_ENV "VERSION=${GAME_VERSION}"
+    echo "首次识别的 B 服包名: ${GAME_PACKAGE}"
+    echo "如果这是 GitHub Actions 手动运行且仓库尚未记录 BILIBILI_PACKAGE_NAME，请把以上包名写入同名的 Repository Variable。"
 }
 
 # 反编译 APK
