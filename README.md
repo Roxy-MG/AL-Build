@@ -19,7 +19,7 @@
 
 ## B 服 APK 自动打包（当前维护版本）
 
-本 Fork 的 B 服入口是 GitHub Actions 中的 **Bilibili APK Build**。工作流只构建并上传 Actions Artifact，不会自动创建或更新公开 Release。
+本 Fork 的 B 服入口是 GitHub Actions 中的 **Bilibili APK Build**。工作流只需要官方 B 服 APK 的 HTTPS 直链；区服在内部固定为 `Bilibili`，不需要手动选择。工作流只构建并上传 Actions Artifact，不会自动创建或更新公开 Release。
 
 构建流程：
 
@@ -32,23 +32,23 @@
 7. 重新读取最终 APK 的包名、`versionName`、`versionCode`，确认没有被 Apktool 改变。
 8. 输出 `Bilibili-V.<游戏版本>.7z.*` 和 `build-info.txt` 到 Actions Artifact。
 
-### 必须配置的 GitHub Variables
+### GitHub Variables
 
 在仓库的 **Settings → Secrets and variables → Actions → Variables** 中添加：
 
 | 名称 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `BILIBILI_PACKAGE_NAME` | 是 | 无 | 官方 B 服 APK 的实际包名，工作流会与下载文件严格比对 |
+| `BILIBILI_PACKAGE_NAME` | 否 | 自动识别并记录 | 官方 B 服 APK 的实际包名；首次构建后由 APK 自动识别，并由维护者写回此 Variable |
 | `JMBQ_REPO_OWNER` | 否 | `JMBQ01` | JMBQ Release 仓库所有者 |
 | `JMBQ_REPO_NAME` | 否 | `azurlan` | JMBQ Release 仓库名称 |
 
-`BILIBILI_PACKAGE_NAME` 必须从官方 B 服 APK 中读取，不能凭经验猜测。可在 Linux/Android SDK 环境执行：
+`BILIBILI_PACKAGE_NAME` 不要凭经验猜测。脚本会从官方 APK 自动读取实际包名；首次构建日志会显示识别结果。把首次识别值写入此 Variable 后，后续构建会自动做包名一致性校验。如果官方换包名，工作流会明确失败并停止打包，需人工确认。
 
 ```bash
 aapt dump badging official-bilibili.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1
 ```
 
-只有在确认官方 B 服包名后，才把结果填入 `BILIBILI_PACKAGE_NAME`。如果下载到的是分包 APK/AAB/XAPK 或不含 `classes*.dex` 的文件，工作流会直接失败，不会静默继续。
+如果下载到的是分包 APK/AAB/XAPK 或不含 `classes*.dex` 的文件，工作流会直接失败，不会静默继续。
 
 ### 必须配置的 GitHub Secrets
 
@@ -89,9 +89,8 @@ Windows PowerShell 可这样得到单行 Base64：
 1. 打开仓库的 **Actions** 页面。
 2. 选择 **Bilibili APK Build**。
 3. 点击 **Run workflow**。
-4. `server_name` 选择 `Bilibili`。
-5. `download_url` 填入官方 B 服 APK 的合法 HTTPS 直链。
-6. 启动后查看构建日志。日志会显示实际下载的 JMBQ 版本、附件名、附件大小、SHA-256、游戏包名和游戏版本。
+4. `download_url` 填入官方 B 服 APK 的合法 HTTPS 直链。
+5. 启动后查看构建日志。日志会显示实际下载的 JMBQ 版本、Release ID、附件名、附件大小、SHA-256、游戏包名和游戏版本。
 
 工作流会在真正打包前先验证签名 keystore 与 alias，避免下载和解包完成后才因密码或 alias 错误失败。
 

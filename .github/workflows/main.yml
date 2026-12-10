@@ -3,13 +3,6 @@ name: Bilibili APK Build
 on:
   workflow_dispatch:
     inputs:
-      server_name:
-        description: '区服（固定为 Bilibili）'
-        required: true
-        type: choice
-        options:
-          - Bilibili
-        default: Bilibili
       download_url:
         description: '官方 B 服 APK 的 HTTPS 直链（必须是单 APK，不是分卷或网盘页面）'
         required: true
@@ -68,25 +61,15 @@ jobs:
       - name: Validate build inputs
         shell: bash
         env:
-          SERVER_NAME: ${{ inputs.server_name }}
           DOWNLOAD_URL: ${{ inputs.download_url }}
-          BILIBILI_PACKAGE_NAME: ${{ vars.BILIBILI_PACKAGE_NAME }}
         run: |
           set -euo pipefail
-          if [ "$SERVER_NAME" != "Bilibili" ]; then
-            echo "::error::server_name 必须是 Bilibili"
-            exit 1
-          fi
           case "$DOWNLOAD_URL" in
             https://*) ;;
             *) echo "::error::download_url 必须是 HTTPS 直链"; exit 1 ;;
           esac
           if printf '%s' "$DOWNLOAD_URL" | grep -q '[[:space:]]'; then
             echo "::error::download_url 不能包含空白字符"
-            exit 1
-          fi
-          if [ -z "${BILIBILI_PACKAGE_NAME:-}" ]; then
-            echo "::error::请先在仓库 Variables 中配置 BILIBILI_PACKAGE_NAME（以官方 B 服 APK 的包名为准）"
             exit 1
           fi
           echo "输入校验通过：Bilibili"
@@ -131,11 +114,9 @@ jobs:
       - name: Build APK
         shell: bash
         env:
-          SERVER_NAME: ${{ inputs.server_name }}
           DOWNLOAD_URL: ${{ inputs.download_url }}
-          EXPECTED_PACKAGE_NAME: ${{ vars.BILIBILI_PACKAGE_NAME }}
-          REQUIRE_EXPECTED_PACKAGE_NAME: "1"
           GITHUB_TOKEN: ${{ github.token }}
+          BILIBILI_PACKAGE_NAME_HINT: ${{ vars.BILIBILI_PACKAGE_NAME }}
           JMBQ_REPO_OWNER: ${{ env.JMBQ_REPO_OWNER }}
           JMBQ_REPO_NAME: ${{ env.JMBQ_REPO_NAME }}
           APK_SIGNING_MODE: keystore
@@ -146,7 +127,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x assets/merge_build.sh
-          ./assets/merge_build.sh "$SERVER_NAME" "$DOWNLOAD_URL"
+          ./assets/merge_build.sh Bilibili "$DOWNLOAD_URL"
 
       - name: Verify signed APK artifact
         shell: bash
