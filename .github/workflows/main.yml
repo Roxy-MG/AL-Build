@@ -1,59 +1,185 @@
-name: APK AL JMBQ Build Work
+name: Bilibili APK Build
+
 on:
   workflow_dispatch:
     inputs:
       server_name:
-        description: '区服名称-必须（必须是英文字母！例如 Bilibili，台服和外服请使用XAPK AL JMBQ Build Work）'
+        description: '区服（固定为 Bilibili）'
         required: true
-        type: string
-        default: ''
+        type: choice
+        options:
+          - Bilibili
+        default: Bilibili
       download_url:
-        description: 'APK下载链接（只能填入直链，最好使用国外云盘的直链，例如Google云盘）'
+        description: '官方 B 服 APK 的 HTTPS 直链（必须是单 APK，不是分卷或网盘页面）'
         required: true
         type: string
         default: ''
+
+env:
+  JAVA_VERSION: "21"
+  BUILD_TOOLS_VERSION: "36.0.0"
+  JMBQ_REPO_OWNER: ${{ vars.JMBQ_REPO_OWNER || 'JMBQ01' }}
+  JMBQ_REPO_NAME: ${{ vars.JMBQ_REPO_NAME || 'azurlan' }}
 
 jobs:
   build:
+    name: Build Bilibili APK
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
-      contents: write
+      contents: read
 
     steps:
-      - uses: actions/checkout@v6
-      - uses: ./.github/actions/setup-android
-      
-      # 步骤5：执行构建流程
-      - name: Build APK
-        run: |
-          chmod +x assets/merge_build.sh
-          ./assets/merge_build.sh "${{ github.event.inputs.server_name }}" "${{ github.event.inputs.download_url }}"
+      - name: Checkout
+        uses: actions/checkout@v6
 
-      # 步骤6：创建 Release 并上传所有分卷文件
-      - name: Release and Upload Assets
-        uses: ncipollo/release-action@v1
+      - name: Setup Android build environment
+        uses: ./.github/actions/setup-android
         with:
-          tag: "${{ env.JMBQ_VERSION }}-APK"
-          name: "AL JMBQ ${{ env.JMBQ_VERSION }} Build APK"
-          artifacts: "${{ github.event.inputs.server_name }}-V.${{ env.VERSION }}.7z.*"
-          allowUpdates: true
-          body: |
-            <details>
-            <summary>📖 中文安装说明</summary>
+          java-version: ${{ env.JAVA_VERSION }}
+          build-tools-version: ${{ env.BUILD_TOOLS_VERSION }}
 
-            1. 在下方 Assets 列表中找到你需要的版本前缀，下载对应所有 `7z.00*` 文件
-            2. 选择 `XXX.7z.001` 解压
-            3. 在解压后的文件夹中找到 APK 文件并安装
+      - name: Install archive tool
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v 7z >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y p7zip-full
+          fi
+          7z i >/dev/null
 
-            > **注意**：重新打包后签名与原版不一致，第三方快捷登录可能失效，建议使用扫码或验证码登录。
-            </details>
+      - name: Validate JMBQ repository variables
+        shell: bash
+        env:
+          JMBQ_OWNER: ${{ env.JMBQ_REPO_OWNER }}
+          JMBQ_REPO: ${{ env.JMBQ_REPO_NAME }}
+        run: |
+          set -euo pipefail
+          for name in JMBQ_OWNER JMBQ_REPO; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::JMBQ repository variable is empty: $name"
+              exit 1
+            fi
+          done
+          echo "JMBQ release source: $JMBQ_OWNER/$JMBQ_REPO"
 
-            <details>
-            <summary>📖 English Installation Instructions</summary>
+      - name: Validate build inputs
+        shell: bash
+        env:
+          SERVER_NAME: ${{ inputs.server_name }}
+          DOWNLOAD_URL: ${{ inputs.download_url }}
+          BILIBILI_PACKAGE_NAME: ${{ vars.BILIBILI_PACKAGE_NAME }}
+        run: |
+          set -euo pipefail
+          if [ "$SERVER_NAME" != "Bilibili" ]; then
+            echo "::error::server_name 必须是 Bilibili"
+            exit 1
+          fi
+          case "$DOWNLOAD_URL" in
+            https://*) ;;
+            *) echo "::error::download_url 必须是 HTTPS 直链"; exit 1 ;;
+          esac
+          if printf '%s' "$DOWNLOAD_URL" | grep -q '[[:space:]]'; then
+            echo "::error::download_url 不能包含空白字符"
+            exit 1
+          fi
+          if [ -z "${BILIBILI_PACKAGE_NAME:-}" ]; then
+            echo "::error::请先在仓库 Variables 中配置 BILIBILI_PACKAGE_NAME（以官方 B 服 APK 的包名为准）"
+            exit 1
+          fi
+          echo "输入校验通过：Bilibili"
 
-            1. Find your server prefix in the Assets list below, download all `7z.00*` files
-            2. Extract `XXX.7z.001` to get the APK
-            3. Install the APK on your device
+      - name: Prepare signing keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::缺少签名 Secret：$name"
+              exit 1
+            fi
+          done
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          if [ ! -s "$RUNNER_TEMP/release.keystore" ]; then
+            echo "::error::签名 keystore 解码失败"
+            exit 1
+          fi
+          echo "签名 keystore 已安全写入临时目录"
 
-            > **Note**: The app signature differs from the official version. Third-party login may not work — use QR code or SMS verification instead.
-            </details>
+      - name: Verify signing keystore
+        shell: bash
+        env:
+          KEYSTORE: ${{ runner.temp }}/release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          keytool -list \
+            -keystore "$KEYSTORE" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "签名 keystore 和 alias 验证通过"
+
+      - name: Build APK
+        shell: bash
+        env:
+          SERVER_NAME: ${{ inputs.server_name }}
+          DOWNLOAD_URL: ${{ inputs.download_url }}
+          EXPECTED_PACKAGE_NAME: ${{ vars.BILIBILI_PACKAGE_NAME }}
+          REQUIRE_EXPECTED_PACKAGE_NAME: "1"
+          GITHUB_TOKEN: ${{ github.token }}
+          JMBQ_REPO_OWNER: ${{ env.JMBQ_REPO_OWNER }}
+          JMBQ_REPO_NAME: ${{ env.JMBQ_REPO_NAME }}
+          APK_SIGNING_MODE: keystore
+          SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x assets/merge_build.sh
+          ./assets/merge_build.sh "$SERVER_NAME" "$DOWNLOAD_URL"
+
+      - name: Verify signed APK artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive_count=$(find . -maxdepth 1 -type f -name 'Bilibili-V.*.7z.*' | wc -l)
+          if [ "$archive_count" -lt 1 ]; then
+            echo "::error::未找到分卷构建产物"
+            exit 1
+          fi
+          echo "找到 $archive_count 个分卷文件"
+          test -s build-info.txt
+          grep -q '^- Game package: ' build-info.txt
+          grep -q '^- Game version: ' build-info.txt
+          grep -q '^- JMBQ version: ' build-info.txt
+          grep -q '^- JMBQ release id: ' build-info.txt
+          grep -q '^- Mod SHA-256: ' build-info.txt
+          grep -q '^- Signing mode: keystore$' build-info.txt
+
+      - name: Show build information
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s build-info.txt
+          cat build-info.txt
+          cat build-info.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilibili-apk-jmbq-${{ github.run_number }}
+          path: |
+            Bilibili-V.*.7z.*
+            build-info.txt
+          if-no-files-found: error
+          retention-days: 14

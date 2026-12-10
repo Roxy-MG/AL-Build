@@ -1,2 +1,5 @@
 *.keystore
 *.apk
+*.b64
+*.7z
+*.7z.*
